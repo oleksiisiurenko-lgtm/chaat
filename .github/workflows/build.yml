@@ -1,8 +1,11 @@
-name: Build OBSIDIAN Client
+
+name: OBSIDIAN CLIENT BUILD
 
 on:
   push:
-    branches: [ "main", "master" ]
+    branches:
+      - main
+      - master
   workflow_dispatch:
 
 permissions:
@@ -10,11 +13,11 @@ permissions:
 
 jobs:
   build:
-    name: Build Minecraft Client
+    name: Build OBSIDIAN
     runs-on: ubuntu-latest
 
     steps:
-      - name: Download source
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Setup Java 21
@@ -22,25 +25,41 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.12'
-
-      - name: Build OBSIDIAN
-        working-directory: client-fabric-1.21.11
+      - name: Find client project
+        id: project
+        shell: bash
         run: |
+          if [ -f "client-1.21.11/build.gradle" ] || [ -f "client-1.21.11/build.gradle.kts" ]; then
+            echo "dir=client-1.21.11" >> "$GITHUB_OUTPUT"
+          elif [ -f "client-fabric-1.21.11/build.gradle" ] || [ -f "client-fabric-1.21.11/build.gradle.kts" ]; then
+            echo "dir=client-fabric-1.21.11" >> "$GITHUB_OUTPUT"
+          else
+            echo "ERROR: Gradle project not found!"
+            echo "Repository contents:"
+            ls -la
+            exit 1
+          fi
+
+      - name: Build client
+        shell: bash
+        run: |
+          cd "${{ steps.project.outputs.dir }}"
+
           if [ -f gradlew ]; then
             chmod +x gradlew
-            ./gradlew build
+            ./gradlew --no-daemon clean build
           else
-            gradle build
+            echo "ERROR: gradlew is missing!"
+            exit 1
           fi
 
       - name: Upload JAR
         uses: actions/upload-artifact@v4
         with:
-          name: OBSIDIAN-Client-1.21.11
-          path: client-fabric-1.21.11/build/libs/*.jar
+          name: OBSIDIAN-CLIENT-1.21.11
+          path: |
+            ${{ steps.project.outputs.dir }}/build/libs/*.jar
           if-no-files-found: error
+          retention-days: 30
