@@ -24,41 +24,69 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Extract OBSIDIAN source
+      - name: Extract source
         shell: bash
         run: |
-          ZIP="OBSIDIAN_1.0.0_LAUNCHER_AND_CLIENT_SOURCE.zip"
+          ZIP=$(find . -maxdepth 2 -name 'OBSIDIAN*.zip' | head -n 1)
 
-          if [ ! -f "$ZIP" ]; then
-            echo "ERROR: Source ZIP not found!"
-            ls -la
+          if [ -z "$ZIP" ]; then
+            echo "ERROR: OBSIDIAN ZIP not found"
             exit 1
           fi
 
           mkdir -p extracted
           unzip -o "$ZIP" -d extracted
 
-          echo "Extracted files:"
-          find extracted -maxdepth 5 -type f | sort
-
-      - name: Locate Gradle project
+      - name: Find client
         id: project
         shell: bash
         run: |
-          BUILD_FILE=$(find extracted -type f \
+          BUILD=$(find extracted -type f \
             \( -name build.gradle -o -name build.gradle.kts \) \
-            -not -path '*/.gradle/*' \
             -not -path '*/build/*' | head -n 1)
 
-          if [ -z "$BUILD_FILE" ]; then
-            echo "ERROR: No Gradle build file found inside ZIP!"
+          if [ -z "$BUILD" ]; then
+            echo "ERROR: Gradle project not found"
+            find extracted -maxdepth 5 -type f
             exit 1
           fi
 
-          DIR=$(dirname "$BUILD_FILE")
+          DIR=$(dirname "$BUILD")
           echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+          echo "Found: $DIR"
 
-          echo "Found project: $DIR"
+      - name: Fix Fabric Loom repositories
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          for file in Path("extracted").rglob("settings.gradle"):
+              text = file.read_text(encoding="utf-8")
+              text = text.replace(
+                  "RepositoriesMode.FAIL_ON_PROJECT_REPOS",
+                  "RepositoriesMode.PREFER_PROJECT"
+              )
+              text = text.replace(
+                  "RepositoriesMode.PREFER_SETTINGS",
+                  "RepositoriesMode.PREFER_PROJECT"
+              )
+              file.write_text(text, encoding="utf-8")
+              print("Patched:", file)
+
+          for file in Path("extracted").rglob("settings.gradle.kts"):
+              text = file.read_text(encoding="utf-8")
+              text = text.replace(
+                  "RepositoriesMode.FAIL_ON_PROJECT_REPOS",
+                  "RepositoriesMode.PREFER_PROJECT"
+              )
+              text = text.replace(
+                  "RepositoriesMode.PREFER_SETTINGS",
+                  "RepositoriesMode.PREFER_PROJECT"
+              )
+              file.write_text(text, encoding="utf-8")
+              print("Patched:", file)
+          PY
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -77,7 +105,7 @@ jobs:
             gradle --no-daemon clean build
           fi
 
-      - name: Upload OBSIDIAN JAR
+      - name: Upload JAR
         uses: actions/upload-artifact@v4
         with:
           name: OBSIDIAN-CLIENT-1.21.11
