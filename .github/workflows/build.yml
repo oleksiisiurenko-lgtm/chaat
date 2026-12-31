@@ -51,8 +51,8 @@ jobs:
           DIR=$(dirname "$BUILD")
           echo "dir=$DIR" >> "$GITHUB_OUTPUT"
           echo "Project: $DIR"
-
-      - name: Fix repository settings
+     
+      - name: Fix Fabric Loom and repositories
         shell: bash
         run: |
           python3 - <<'PY'
@@ -60,32 +60,51 @@ jobs:
           import re
 
           root = Path("extracted")
-          files = list(root.rglob("settings.gradle"))
-          files += list(root.rglob("settings.gradle.kts"))
+          found_loom = False
+
+          files = []
+          for pattern in ("*.gradle", "*.gradle.kts", "*.toml", "*.properties"):
+              files.extend(root.rglob(pattern))
 
           for file in files:
-              text = file.read_text(encoding="utf-8")
+              try:
+                  text = file.read_text(encoding="utf-8")
+              except Exception:
+                  continue
+
+              original = text
 
               text = re.sub(
-                  r"RepositoriesMode\.(PREFER_SETTINGS|FAIL_ON_PROJECT_REPOS)",
-                  "RepositoriesMode.PREFER_PROJECT",
+                  r"""(id\s*\(?\s*['"]fabric-loom['"]\s*\)?\s*version\s*['"])[^'"]+(['"])""",
+                  r"\g<1>1.14.10\2",
                   text
               )
 
               text = re.sub(
-                  r"RepositoriesMode\.(PREFER_SETTINGS|FAIL_ON_PROJECT_REPOS)",
+                  r"""(net\.fabricmc:fabric-loom:)[^'"\s]+""",
+                  r"\g<1>1.14.10",
+                  text
+              )
+
+              text = re.sub(
+                  r"RepositoriesMode\.(FAIL_ON_PROJECT_REPOS|PREFER_SETTINGS)",
                   "RepositoriesMode.PREFER_PROJECT",
                   text
               )
 
-              file.write_text(text, encoding="utf-8")
-              print(f"Patched: {file}")
+              if "fabric-loom" in text:
+                  found_loom = True
+                  print(f"Fabric Loom reference: {file}")
+                  for line in text.splitlines():
+                      if "fabric-loom" in line:
+                          print(line)
 
-              for line in text.splitlines():
-                  if "repositoriesMode" in line:
-                      print("  ", line)
+              if text != original:
+                  file.write_text(text, encoding="utf-8")
+                  print(f"Updated: {file}")
 
-          print("Repository settings patch completed.")
+          if not found_loom:
+              raise SystemExit("ERROR: Fabric Loom declaration not found!")
           PY
 
       - name: Setup Gradle
