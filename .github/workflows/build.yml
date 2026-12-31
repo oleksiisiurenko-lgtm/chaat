@@ -23,42 +23,40 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: gradle
-          cache-dependency-path: |
-            client-1.21.11/**/*.gradle*
-            client-1.21.11/**/gradle-wrapper.properties
+          cache: none
 
-      - name: Find project
+      - name: Find Gradle project
         id: project
         shell: bash
         run: |
-          if [ -f client-1.21.11/build.gradle ] || [ -f client-1.21.11/build.gradle.kts ]; then
-            echo "dir=client-1.21.11" >> "$GITHUB_OUTPUT"
-          elif [ -f client-fabric-1.21.11/build.gradle ] || [ -f client-fabric-1.21.11/build.gradle.kts ]; then
-            echo "dir=client-fabric-1.21.11" >> "$GITHUB_OUTPUT"
-          else
-            echo "Gradle project not found!"
-            find . -maxdepth 4 -type f
-            exit 1
-          fi
+          echo "Repository files:"
+          find . -maxdepth 5 -type f | sort
 
-      - name: Build
+          for dir in client-1.21.11 client-fabric-1.21.11 .; do
+            if [ -f "$dir/gradlew" ] && { [ -f "$dir/build.gradle" ] || [ -f "$dir/build.gradle.kts" ]; }; then
+              echo "dir=$dir" >> "$GITHUB_OUTPUT"
+              echo "Found project: $dir"
+              exit 0
+            fi
+          done
+
+          echo "ERROR: Gradle project or gradlew not found."
+          exit 1
+
+      - name: Build client
         shell: bash
         run: |
           cd "${{ steps.project.outputs.dir }}"
-
-          if [ ! -f gradlew ]; then
-            echo "gradlew is missing!"
-            exit 1
-          fi
-
           chmod +x gradlew
           ./gradlew --no-daemon clean build
 
       - name: Upload JAR
         uses: actions/upload-artifact@v4
         with:
-          name: OBSIDIAN-CLIENT-1.21.11
-          path: ${{ steps.project.outputs.dir }}/build/libs/*.jar
+          name: OBSIDIAN-CLIENT
+          path: |
+            client-1.21.11/build/libs/*.jar
+            client-fabric-1.21.11/build/libs/*.jar
+            build/libs/*.jar
           if-no-files-found: error
           retention-days: 30
