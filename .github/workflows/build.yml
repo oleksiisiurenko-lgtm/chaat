@@ -11,11 +11,11 @@ permissions:
 
 jobs:
   build:
-    name: Build OBSIDIAN
+    name: Build OBSIDIAN 1.21.11
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
       - name: Setup Java 21
@@ -37,7 +37,7 @@ jobs:
           mkdir -p extracted
           unzip -o "$ZIP" -d extracted
 
-      - name: Find client
+      - name: Find project
         id: project
         shell: bash
         run: |
@@ -47,63 +47,54 @@ jobs:
 
           if [ -z "$BUILD" ]; then
             echo "ERROR: Gradle project not found"
-            find extracted -maxdepth 5 -type f
             exit 1
           fi
 
           DIR=$(dirname "$BUILD")
           echo "dir=$DIR" >> "$GITHUB_OUTPUT"
-          echo "Found: $DIR"
+          echo "Project: $DIR"
 
-      - name: Fix Fabric Loom repositories
+      - name: Update Fabric Loom
         shell: bash
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import re
 
-          for file in Path("extracted").rglob("settings.gradle"):
-              text = file.read_text(encoding="utf-8")
-              text = text.replace(
-                  "RepositoriesMode.FAIL_ON_PROJECT_REPOS",
-                  "RepositoriesMode.PREFER_PROJECT"
-              )
-              text = text.replace(
-                  "RepositoriesMode.PREFER_SETTINGS",
-                  "RepositoriesMode.PREFER_PROJECT"
-              )
-              file.write_text(text, encoding="utf-8")
-              print("Patched:", file)
+          root = Path("${{ steps.project.outputs.dir }}")
+          build = root / "build.gradle"
 
-          for file in Path("extracted").rglob("settings.gradle.kts"):
-              text = file.read_text(encoding="utf-8")
-              text = text.replace(
-                  "RepositoriesMode.FAIL_ON_PROJECT_REPOS",
-                  "RepositoriesMode.PREFER_PROJECT"
+          if not build.exists():
+              build = root / "build.gradle.kts"
+
+          text = build.read_text(encoding="utf-8")
+
+          text, count = re.subn(
+              r"""id\s*\(?\s*['"]fabric-loom['"]\s*\)?\s*version\s*['"][^'"]+['"]""",
+              """id 'fabric-loom' version '1.14.10'""",
+              text,
+              count=1
+          )
+
+          if count == 0:
+              raise SystemExit(
+                  "Could not locate Fabric Loom plugin declaration in " + str(build)
               )
-              text = text.replace(
-                  "RepositoriesMode.PREFER_SETTINGS",
-                  "RepositoriesMode.PREFER_PROJECT"
-              )
-              file.write_text(text, encoding="utf-8")
-              print("Patched:", file)
+
+          build.write_text(text, encoding="utf-8")
+          print("Updated Fabric Loom to 1.14.10")
           PY
 
-      - name: Setup Gradle
+      - name: Setup Gradle 9.2
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.12'
+          gradle-version: '9.2'
 
       - name: Build OBSIDIAN
         shell: bash
         run: |
           cd "${{ steps.project.outputs.dir }}"
-
-          if [ -f gradlew ]; then
-            chmod +x gradlew
-            ./gradlew --no-daemon clean build
-          else
-            gradle --no-daemon clean build
-          fi
+          gradle --no-daemon clean build
 
       - name: Upload JAR
         uses: actions/upload-artifact@v4
