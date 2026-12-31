@@ -24,32 +24,46 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Extract OBSIDIAN source
+        shell: bash
+        run: |
+          ZIP="OBSIDIAN_1.0.0_LAUNCHER_AND_CLIENT_SOURCE.zip"
+
+          if [ ! -f "$ZIP" ]; then
+            echo "ERROR: Source ZIP not found!"
+            ls -la
+            exit 1
+          fi
+
+          mkdir -p extracted
+          unzip -o "$ZIP" -d extracted
+
+          echo "Extracted files:"
+          find extracted -maxdepth 5 -type f | sort
+
       - name: Locate Gradle project
         id: project
         shell: bash
         run: |
-          echo "Checking repository..."
-
-          for dir in client-1.21.11 client-fabric-1.21.11 .; do
-            if [ -f "$dir/build.gradle" ] || [ -f "$dir/build.gradle.kts" ]; then
-              echo "dir=$dir" >> "$GITHUB_OUTPUT"
-              echo "Project found: $dir"
-              exit 0
-            fi
-          done
-
-          echo "Searching other folders..."
-          BUILD_FILE=$(find . -type f \( -name build.gradle -o -name build.gradle.kts \) -not -path '*/.gradle/*' -not -path '*/build/*' | head -n 1)
+          BUILD_FILE=$(find extracted -type f \
+            \( -name build.gradle -o -name build.gradle.kts \) \
+            -not -path '*/.gradle/*' \
+            -not -path '*/build/*' | head -n 1)
 
           if [ -z "$BUILD_FILE" ]; then
-            echo "ERROR: No build.gradle or build.gradle.kts found."
-            find . -maxdepth 4 -type f | sort
+            echo "ERROR: No Gradle build file found inside ZIP!"
             exit 1
           fi
 
           DIR=$(dirname "$BUILD_FILE")
           echo "dir=$DIR" >> "$GITHUB_OUTPUT"
-          echo "Project found: $DIR"
+
+          echo "Found project: $DIR"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.12'
 
       - name: Build OBSIDIAN
         shell: bash
@@ -60,19 +74,13 @@ jobs:
             chmod +x gradlew
             ./gradlew --no-daemon clean build
           else
-            echo "Gradle wrapper not found. Installing Gradle 8.12..."
-            sudo apt-get update
-            sudo apt-get install -y unzip
-            curl -fL https://services.gradle.org/distributions/gradle-8.12-bin.zip -o /tmp/gradle.zip
-            sudo unzip -q /tmp/gradle.zip -d /opt
-            /opt/gradle-8.12/bin/gradle --no-daemon clean build
+            gradle --no-daemon clean build
           fi
 
       - name: Upload OBSIDIAN JAR
         uses: actions/upload-artifact@v4
         with:
-          name: OBSIDIAN-CLIENT
-          path: |
-            **/build/libs/*.jar
+          name: OBSIDIAN-CLIENT-1.21.11
+          path: extracted/**/build/libs/*.jar
           if-no-files-found: error
           retention-days: 30
